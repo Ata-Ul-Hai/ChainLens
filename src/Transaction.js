@@ -1,6 +1,7 @@
 const { doubleSha256 } = require('./utils.js');
 const { BufferCursor } = require('./cursor.js');
 const { TxIn, TxOut } = require('./tx.js');
+const { classifyOutputScript, classifyInputScript } = require('./script.js');
 
 class Transaction {
   constructor(
@@ -13,7 +14,11 @@ class Transaction {
     size_bytes,
     weight,
     vbytes,
-    segwit_savings
+    segwit_savings,
+    total_input_sats,
+    total_output_sats,
+    fee_sats,
+    fee_rate_sat_vb
   ) {
     this.version = version;
     this.inputs = inputs;
@@ -25,14 +30,20 @@ class Transaction {
     this.weight = weight;
     this.vbytes = vbytes;
     this.segwit_savings = segwit_savings;
+    this.total_input_sats = total_input_sats;
+    this.total_output_sats = total_output_sats;
+    this.fee_sats = fee_sats;
+    this.fee_rate_sat_vb = fee_rate_sat_vb;
   }
 
-  static parse(hexString) {
+  static parse(hexString, prevouts = []) {
     const originalBuffer = Buffer.from(hexString, 'hex');
     // Use a copy for parsing so in-place mutations (e.g., prevTxId reversal)
     // do not alter the original bytes used for hashing.
     const cursor = new BufferCursor(Buffer.from(originalBuffer));
     let witnessStartOffset = 0;
+    let total_output_sats = 0n;
+    let total_input_sats = 0n;
 
     const version = cursor.readUInt32LE();
 
@@ -61,6 +72,29 @@ class Transaction {
     const outputs = [];
     for (let i = 0; i < Number(outputCount); i++) {
       outputs.push(TxOut.parse(cursor));
+    }
+
+    for (const output of outputs) {
+      output.type = classifyOutputScript(output.scriptPubKey);
+      total_output_sats += output.value;
+    }
+
+    for (const input of inputs) {
+      const prevout = prevouts.find(
+        (p) => p.txid === input.prevTxId && p.vout === input.vout
+      );
+
+      if (!prevout) {
+        throw new Error(`Missing prevout for input ${input.prevTxId}:${input.vout}`);
+      }
+
+      input.prevout = prevout;
+      input.type = classifyInputScript(
+        input.scriptSig,
+        input.witness || [],
+        prevout.script_pubkey_hex
+      );
+      total_input_sats += BigInt(prevout.value_sats);
     }
 
     if (isSegWit === true) {
@@ -151,6 +185,9 @@ class Transaction {
       vbytes = size_bytes;
     }
 
+    const fee_sats = Number(total_input_sats - total_output_sats);
+    const fee_rate_sat_vb = Number((fee_sats / vbytes).toFixed(2));
+
     const transaction = new Transaction(
       version,
       inputs,
@@ -161,28 +198,71 @@ class Transaction {
       size_bytes,
       weight,
       vbytes,
-      segwit_savings
+      segwit_savings,
+      Number(total_input_sats),
+      Number(total_output_sats),
+      fee_sats,
+      fee_rate_sat_vb
     );
     transaction.isSegWit = isSegWit;
     return transaction;
+  }
+
+  toJSON() {
+    return {
+      txid: this.txid,
+      wtxid: this.wtxid,
+      version: this.version,
+      is_segwit: this.isSegWit,
+      size_bytes: this.size_bytes,
+      weight: this.weight,
+      vbytes: this.vbytes,
+      locktime: this.locktime,
+      fee_sats: this.fee_sats,
+      fee_rate_sat_vb: this.fee_rate_sat_vb,
+      total_input_sats: this.total_input_sats,
+      total_output_sats: this.total_output_sats,
+      inputs: this.inputs.map((input) => ({
+        prev_txid: input.prevTxId,
+        vout: input.vout,
+        script_sig: input.scriptSig,
+        sequence: input.sequence,
+        type: input.type,
+        witness: input.witness || null
+      })),
+      outputs: this.outputs.map((output) => ({
+        value: Number(output.value),
+        script_pubkey: output.scriptPubKey,
+        type: output.type
+      })),
+      segwit_savings: this.segwit_savings
+    };
   }
 }
 
 module.exports = Transaction;
 
-// Manual Test: Accounting Validation
+// Manual Test: JSON Output & Script Classification
 try {
     const rawTx = "020000000001015694c03bda00a012a9792e3fc15d7870bd9d6e46d8934335ddc80ed25a74e5bd0100000000ffffffff020100000000000000225120a1eb9e8fc55fcb57351662a5b678c2901a8ef15bb9910d54f5c2f0f4a8eb2c1e812d090000000000160014a6e8df81b7a2d6995079a83ebbd663cf81b9533c024730440220267c7e0f2f360ba589f81d58eb0b100bb615024b4c71ef6d02a900350ec7f1b702204c3e6dc9a2e6f42b325d7429188d447f525547e112cbffcc5bd3dc8fc5c735230121029e0617300407a90b4d4400e23da671a5af0322b79361a49cde0b6a2eb6d629a800000000";
-    const tx = Transaction.parse(rawTx);
+    
+    const mockPrevouts = [
+      {
+        "txid": "bde5745ad20ec8dd354393d8466e9dbd70785dc13f2e79a912a000da3bc09456",
+        "vout": 1,
+        "value_sats": 20000000, 
+        "script_pubkey_hex": "00140123456789abcdef0123456789abcdef01234567"
+      }
+    ];
 
-    if (tx.size_bytes === undefined || tx.weight === undefined || tx.vbytes === undefined) {
-        console.error("FAIL: Accounting properties are missing.");
+    const tx = Transaction.parse(rawTx, mockPrevouts);
+    const jsonOutput = tx.toJSON();
+
+    if (jsonOutput.inputs[0].type && jsonOutput.outputs[0].type) {
+        console.log("SUCCESS: Scripts classified and JSON formatted.");
+        console.log(JSON.stringify(jsonOutput, null, 2));
     } else {
-        console.log("SUCCESS: Accounting properties generated.");
-        console.log("- Size (bytes):", tx.size_bytes);
-        console.log("- Weight:", tx.weight);
-        console.log("- vBytes:", tx.vbytes);
-        console.log("- SegWit Savings:", JSON.stringify(tx.segwit_savings, null, 2));
+        console.error("FAIL: Missing script classifications in output.");
     }
 } catch (e) {
     console.error("FAIL: Exception thrown:", e.message);
