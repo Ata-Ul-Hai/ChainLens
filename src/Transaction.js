@@ -241,29 +241,3 @@ class Transaction {
 }
 
 module.exports = Transaction;
-
-// Manual Test: JSON Output & Script Classification
-try {
-    const rawTx = "020000000001015694c03bda00a012a9792e3fc15d7870bd9d6e46d8934335ddc80ed25a74e5bd0100000000ffffffff020100000000000000225120a1eb9e8fc55fcb57351662a5b678c2901a8ef15bb9910d54f5c2f0f4a8eb2c1e812d090000000000160014a6e8df81b7a2d6995079a83ebbd663cf81b9533c024730440220267c7e0f2f360ba589f81d58eb0b100bb615024b4c71ef6d02a900350ec7f1b702204c3e6dc9a2e6f42b325d7429188d447f525547e112cbffcc5bd3dc8fc5c735230121029e0617300407a90b4d4400e23da671a5af0322b79361a49cde0b6a2eb6d629a800000000";
-    
-    const mockPrevouts = [
-      {
-        "txid": "bde5745ad20ec8dd354393d8466e9dbd70785dc13f2e79a912a000da3bc09456",
-        "vout": 1,
-        "value_sats": 20000000, 
-        "script_pubkey_hex": "00140123456789abcdef0123456789abcdef01234567"
-      }
-    ];
-
-    const tx = Transaction.parse(rawTx, mockPrevouts);
-    const jsonOutput = tx.toJSON();
-
-    if (jsonOutput.inputs[0].type && jsonOutput.outputs[0].type) {
-        console.log("SUCCESS: Scripts classified and JSON formatted.");
-        console.log(JSON.stringify(jsonOutput, null, 2));
-    } else {
-        console.error("FAIL: Missing script classifications in output.");
-    }
-} catch (e) {
-    console.error("FAIL: Exception thrown:", e.message);
-}

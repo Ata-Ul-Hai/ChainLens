@@ -94,6 +94,4 @@ mkdir -p out
 #   7. Build and output JSON report
 #   8. Write to out/<txid>.json and print to stdout
 
-error_json "NOT_IMPLEMENTED" "Transaction parsing is not yet implemented"
-echo "Error: Transaction parsing is not yet implemented" >&2
-exit 1
+node src/index.js "$FIXTURE"
