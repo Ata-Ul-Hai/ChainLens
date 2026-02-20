@@ -36,11 +36,9 @@ class Transaction {
     this.fee_rate_sat_vb = fee_rate_sat_vb;
   }
 
-  static parse(hexString, prevouts = []) {
-    const originalBuffer = Buffer.from(hexString, 'hex');
-    // Use a copy for parsing so in-place mutations (e.g., prevTxId reversal)
-    // do not alter the original bytes used for hashing.
-    const cursor = new BufferCursor(Buffer.from(originalBuffer));
+  static parseFromCursor(cursor, prevouts = []) {
+    // Record the starting position in the stream for this transaction
+    const startOffset = cursor.offset;
     let witnessStartOffset = 0;
     let total_output_sats = 0n;
     let total_input_sats = 0n;
@@ -102,7 +100,7 @@ class Transaction {
       // This is the boundary between "legacy serialisation" and SegWit-only data,
       // and will be used as the end of legacyMiddleSlice when reconstructing the
       // txid buffer (which must exclude all witness fields).
-        witnessStartOffset = cursor.offset;
+      witnessStartOffset = cursor.offset;
 
       for (const input of inputs) {
         const itemCount = cursor.readVarInt();
@@ -119,6 +117,14 @@ class Transaction {
     }
 
     const locktime = cursor.readUInt32LE();
+
+    // Record the ending position in the stream for this transaction
+    const endOffset = cursor.offset;
+
+    // Isolate the exact byte sequence of this transaction from the stream.
+    // This subarray represents the complete serialized transaction (SegWit or legacy)
+    // and will be used for all hashing and size calculations.
+    const originalBuffer = cursor.buffer.subarray(startOffset, endOffset);
 
     // wtxid is the hash of the full serialised transaction buffer, including
     // any SegWit marker, flag, and witness data. Bitcoin displays txids and
@@ -145,11 +151,12 @@ class Transaction {
       // Bytes 0-3: the 4-byte version field.
       const versionSlice = originalBuffer.subarray(0, 4);
 
-      // Bytes 6 to witnessStartOffset: everything after the 2-byte marker/flag
-      // (bytes 4 and 5) up to where witness data begins. This covers the
-      // inputCount VarInt, all serialised inputs, the outputCount VarInt, and
-      // all serialised outputs — exactly what belongs in the legacy txid hash.
-      const legacyMiddleSlice = originalBuffer.subarray(6, witnessStartOffset);
+      // Bytes 6 to witnessStartOffset (relative to originalBuffer): everything after
+      // the 2-byte marker/flag (bytes 4 and 5) up to where witness data begins.
+      // This covers the inputCount VarInt, all serialised inputs, the outputCount
+      // VarInt, and all serialised outputs — exactly what belongs in the legacy txid hash.
+      const witnessStartRelative = witnessStartOffset - startOffset;
+      const legacyMiddleSlice = originalBuffer.subarray(6, witnessStartRelative);
 
       // Last 4 bytes: the locktime field.
       const locktimeSlice = originalBuffer.subarray(originalBuffer.length - 4);
@@ -206,6 +213,12 @@ class Transaction {
     );
     transaction.isSegWit = isSegWit;
     return transaction;
+  }
+
+  static parse(hexString, prevouts = []) {
+    const buffer = Buffer.from(hexString, 'hex');
+    const cursor = new BufferCursor(buffer);
+    return Transaction.parseFromCursor(cursor, prevouts);
   }
 
   toJSON() {
