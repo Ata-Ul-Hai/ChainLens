@@ -16,7 +16,16 @@ try {
         }
 
         // Parse block files (outputs JSON to out/<block_hash>.json)
-        parseBlockFiles(blkPath, revPath, xorPath);
+        try {
+            parseBlockFiles(blkPath, revPath, xorPath);
+        } catch (blockErr) {
+            // Structured block errors (e.g. invalid merkle root) include a .structured field
+            const errPayload = blockErr.structured
+                ? blockErr.structured
+                : { ok: false, error: { code: blockErr.code || 'BLOCK_PARSE_ERROR', message: blockErr.message } };
+            process.stderr.write(JSON.stringify(errPayload) + '\n');
+            process.exit(1);
+        }
         process.exit(0);
     }
 
@@ -28,7 +37,7 @@ try {
 
     // Read and parse the single fixture file
     const fixtureData = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
-    
+
     // Parse the transaction
     const tx = Transaction.parse(fixtureData.raw_tx, fixtureData.prevouts);
     const jsonOutput = tx.toJSON();

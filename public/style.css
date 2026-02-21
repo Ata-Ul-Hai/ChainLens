@@ -371,3 +371,32 @@ input[type="file"] {
     transform: rotate(90deg);
   }
 }
+
+/* Story view */
+.story-view {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.story-line {
+  margin: 0;
+  padding: 10px 14px;
+  background: #fff;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+/* Sub-mode toggle inside the tx form */
+.sub-toggle {
+  margin-bottom: 4px;
+  font-size: 0.85rem;
+}
+
+/* Tooltip cursor hint on labelled elements */
+[title] {
+  cursor: help;
+}

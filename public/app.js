@@ -1,6 +1,11 @@
 const elements = {
   rawTx: document.getElementById('rawTx'),
   prevouts: document.getElementById('prevouts'),
+  fixtureJson: document.getElementById('fixtureJson'),
+  rawInputs: document.getElementById('rawInputs'),
+  fixtureInputs: document.getElementById('fixtureInputs'),
+  rawModeBtn: document.getElementById('rawModeBtn'),
+  fixtureModeBtn: document.getElementById('fixtureModeBtn'),
   analyzeButton: document.getElementById('analyzeButton'),
   analyzeBlockButton: document.getElementById('analyzeBlockButton'),
   errorMessage: document.getElementById('errorMessage'),
@@ -28,8 +33,12 @@ const elements = {
   blockTotalWeight: document.getElementById('blockTotalWeight'),
   blockAvgFeeRate: document.getElementById('blockAvgFeeRate'),
   blockTransactions: document.getElementById('blockTransactions'),
-  blockTxList: document.getElementById('blockTxList')
+  blockTxList: document.getElementById('blockTxList'),
+  storyView: document.getElementById('storyView')
 };
+
+// Track which sub-mode is active for the tx form
+let txInputMode = 'raw'; // 'raw' or 'fixture'
 
 elements.results.classList.add('results-container');
 
@@ -178,7 +187,35 @@ function renderOverview(data) {
   elements.vbytes.textContent = formatNumber(data.vbytes);
 }
 
+function renderStory(data) {
+  if (!elements.storyView) return;
+  elements.storyView.innerHTML = '';
+
+  const inputCount = data.vin ? data.vin.length : 0;
+  const outputCount = data.vout ? data.vout.length : 0;
+  const fee = data.fee_sats;
+  const feeRate = data.fee_rate_sat_vb;
+  const isSegWit = data.segwit;
+  const rbf = data.rbf_signaling;
+  const warnings = data.warnings || [];
+
+  const lines = [
+    '<strong>What happened?</strong> This transaction spent ' + inputCount + ' input' + (inputCount !== 1 ? 's' : '') + ' (old unspent coins) and created ' + outputCount + ' output' + (outputCount !== 1 ? 's' : '') + ' (new unspent coins).',
+    '<strong>Who paid whom?</strong> Senders committed ' + formatNumber(data.total_input_sats) + ' sats; receivers got ' + formatNumber(data.total_output_sats) + ' sats across ' + outputCount + ' output' + (outputCount !== 1 ? 's' : '') + '.',
+    '<strong>What did it cost?</strong> The miner fee was ' + formatNumber(fee) + ' sats (' + feeRate + ' sat/vB). ' + (isSegWit ? 'SegWit discounts witness data, reducing the effective size.' : 'This is a legacy (non-SegWit) transaction with no witness discount.'),
+    '<strong>Is anything risky?</strong> ' + (warnings.length === 0 ? 'No warnings detected.' : warnings.map(function (w) { return w.code; }).join(', ') + '.') + (rbf ? ' RBF is signaled — the sender can replace this transaction before confirmation.' : '')
+  ];
+
+  lines.forEach(function (html) {
+    var p = document.createElement('p');
+    p.className = 'story-line';
+    p.innerHTML = html;
+    elements.storyView.append(p);
+  });
+}
+
 function renderTransactionView(data) {
+  renderStory(data);
   renderOverview(data);
   renderFlow(data);
   renderSegwitSavings(data.segwit_savings);
@@ -245,23 +282,50 @@ function setMode(mode) {
   setError('');
 }
 
+function setTxInputMode(mode) {
+  txInputMode = mode;
+  const isRaw = mode === 'raw';
+  elements.rawInputs.classList.toggle('hidden', !isRaw);
+  elements.fixtureInputs.classList.toggle('hidden', isRaw);
+  elements.rawModeBtn.classList.toggle('active', isRaw);
+  elements.fixtureModeBtn.classList.toggle('active', !isRaw);
+}
+
 async function handleAnalyze() {
   setError('');
 
-  let prevoutsPayload = [];
-  try {
-    prevoutsPayload = elements.prevouts.value.trim()
-      ? JSON.parse(elements.prevouts.value)
-      : [];
-  } catch (error) {
-    setError('Prevouts must be valid JSON.');
-    return;
-  }
+  let rawTx, prevoutsPayload;
 
-  const rawTx = elements.rawTx.value.trim();
-  if (!rawTx) {
-    setError('Raw transaction hex is required.');
-    return;
+  if (txInputMode === 'fixture') {
+    // Parse a full fixture JSON blob
+    let fixture;
+    try {
+      fixture = JSON.parse(elements.fixtureJson.value.trim());
+    } catch {
+      setError('Fixture JSON must be valid JSON.');
+      return;
+    }
+    rawTx = fixture.raw_tx;
+    prevoutsPayload = fixture.prevouts || [];
+    if (!rawTx) {
+      setError('Fixture JSON is missing the raw_tx field.');
+      return;
+    }
+  } else {
+    // Raw hex + prevouts mode
+    try {
+      prevoutsPayload = elements.prevouts.value.trim()
+        ? JSON.parse(elements.prevouts.value)
+        : [];
+    } catch {
+      setError('Prevouts must be valid JSON.');
+      return;
+    }
+    rawTx = elements.rawTx.value.trim();
+    if (!rawTx) {
+      setError('Raw transaction hex is required.');
+      return;
+    }
   }
 
   try {
@@ -338,5 +402,8 @@ elements.analyzeButton.addEventListener('click', handleAnalyze);
 elements.analyzeBlockButton.addEventListener('click', handleAnalyzeBlock);
 elements.txModeBtn.addEventListener('click', () => setMode('tx'));
 elements.blockModeBtn.addEventListener('click', () => setMode('block'));
+elements.rawModeBtn.addEventListener('click', () => setTxInputMode('raw'));
+elements.fixtureModeBtn.addEventListener('click', () => setTxInputMode('fixture'));
 
 setMode('tx');
+setTxInputMode('raw');

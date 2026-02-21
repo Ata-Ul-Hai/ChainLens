@@ -20,19 +20,19 @@ function decodeOpReturn(scriptPubKeyHex) {
   if (!scriptPubKeyHex.startsWith('6a')) {
     return null;
   }
-  
+
   // Remove the '6a' prefix and create a BufferCursor from the remaining data
   const remainingHex = scriptPubKeyHex.slice(2);
   const buffer = Buffer.from(remainingHex, 'hex');
   const cursor = new BufferCursor(buffer);
-  
+
   // Collect all pushed data
   const dataChunks = [];
-  
+
   while (cursor.offset < cursor.buffer.length) {
     // Read the opcode byte
     const opcode = cursor.readUInt8();
-    
+
     // Handle various push opcodes
     if (opcode >= 0x01 && opcode <= 0x4b) {
       // Direct push: the opcode value is the length
@@ -60,22 +60,20 @@ function decodeOpReturn(scriptPubKeyHex) {
       break;
     }
   }
-  
+
   // Concatenate all data chunks
   const concatenatedData = Buffer.concat(dataChunks);
   const opReturnDataHex = concatenatedData.toString('hex');
-  
-  // Try to decode as UTF-8
-  let opReturnDataUtf8 = concatenatedData.toString('utf8');
-  
-  // Check for invalid UTF-8 replacement character
-  if (opReturnDataUtf8.includes('\ufffd')) {
-    opReturnDataUtf8 = null;
-  }
-  
+
+  // Try to decode as UTF-8. Use a round-trip check: decode then re-encode and
+  // compare byte-for-byte to detect bytes that Node.js silently replaces.
+  const decodedStr = concatenatedData.toString('utf8');
+  const reEncoded = Buffer.from(decodedStr, 'utf8');
+  const opReturnDataUtf8 = reEncoded.equals(concatenatedData) ? decodedStr : null;
+
   // Determine protocol type based on the data prefix
   let opReturnProtocol = 'unknown';
-  
+
   if (opReturnDataHex.startsWith('6f6d6e69')) {
     // 'omni' in hex
     opReturnProtocol = 'omni';
@@ -83,7 +81,7 @@ function decodeOpReturn(scriptPubKeyHex) {
     // OpenTimestamps magic bytes
     opReturnProtocol = 'opentimestamps';
   }
-  
+
   return {
     op_return_data_hex: opReturnDataHex,
     op_return_data_utf8: opReturnDataUtf8,

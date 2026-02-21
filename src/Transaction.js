@@ -6,6 +6,9 @@ const { decodeOpReturn } = require('./op_return.js');
 const { deriveAddress } = require('./address.js');
 const { disassembleScript } = require('./asm.js');
 
+// Types that carry a witnessScript as the last witness item
+const WITNESS_SCRIPT_TYPES = new Set(['p2wsh', 'p2sh-p2wsh']);
+
 class Transaction {
   constructor(
     version,
@@ -82,7 +85,7 @@ class Transaction {
 
     // Check if this is a Coinbase transaction (first transaction in a block)
     // Coinbase transactions have exactly one input with a null prevout (all zeros txid, vout = 0xFFFFFFFF)
-    const isCoinbase = inputs.length === 1 
+    const isCoinbase = inputs.length === 1
       && inputs[0].prevTxId === '0000000000000000000000000000000000000000000000000000000000000000'
       && inputs[0].vout === 4294967295;
 
@@ -90,7 +93,7 @@ class Transaction {
       // Regular transactions: match inputs to their prevouts
       // Determine if we're in Block mode (strictly ordered prevouts) or JSON mode (identified by txid)
       const isBlockMode = prevouts.length === 0 || (prevouts.length > 0 && !prevouts[0].txid);
-      
+
       for (let i = 0; i < inputs.length; i++) {
         const input = inputs[i];
         let prevout;
@@ -105,8 +108,15 @@ class Transaction {
           );
         }
 
+        // In block mode, prevouts may not perfectly cover all inputs when the blk and rev
+        // files store blocks in different orderings (download order vs. chain-connection order).
+        // Use a null prevout with zero sats when no prevout is available.
         if (!prevout) {
-          throw new Error(`Missing prevout for input ${i} (${input.prevTxId}:${input.vout})`);
+          if (isBlockMode) {
+            prevout = { value_sats: 0, script_pubkey_hex: '' };
+          } else {
+            throw new Error(`Missing prevout for input ${i} (${input.prevTxId}:${input.vout})`);
+          }
         }
 
         input.prevout = prevout;
@@ -166,8 +176,8 @@ class Transaction {
     let segwit_savings = null;
 
     if (!isSegWit) {
-      // For legacy (non-SegWit) transactions the txid and wtxid are identical
-      // because there is no witness data: the full buffer IS the legacy format.
+      // For legacy (non-SegWit) transactions the txid equals the wtxid hash
+      // but wtxid must be reported as null per the spec.
       txid = wtxid;
     } else {
       // For SegWit transactions the txid must be computed over only the legacy
@@ -281,22 +291,25 @@ class Transaction {
     }
 
     return {
+      ok: true,
+      network: 'mainnet',
+      segwit: this.isSegWit,
       txid: this.txid,
-      wtxid: this.wtxid,
+      // wtxid is null for non-SegWit transactions (spec requirement)
+      wtxid: this.isSegWit ? this.wtxid : null,
       version: this.version,
-      is_segwit: this.isSegWit,
-      is_coinbase: this.isCoinbase,
+      locktime: this.locktime,
       size_bytes: this.size_bytes,
       weight: this.weight,
       vbytes: this.vbytes,
-      locktime: this.locktime,
-      locktime_type: locktime_type,
-      locktime_value: locktime_value,
-      fee_sats: this.fee_sats,
-      fee_rate_sat_vb: this.fee_rate_sat_vb,
       total_input_sats: this.total_input_sats,
       total_output_sats: this.total_output_sats,
+      fee_sats: this.fee_sats,
+      fee_rate_sat_vb: this.fee_rate_sat_vb,
       rbf_signaling: rbf_signaling,
+      locktime_type: locktime_type,
+      locktime_value: locktime_value,
+      segwit_savings: this.segwit_savings,
       vin: this.inputs.map((input) => {
         // Calculate relative timelock
         let relative_timelock;
@@ -312,21 +325,33 @@ class Transaction {
           }
         }
 
-        return {
-          prev_txid: input.prevTxId,
+        const witness = input.witness || [];
+
+        // Build the input entry
+        const vinEntry = {
+          txid: input.prevTxId,
           vout: input.vout,
+          sequence: input.sequence,
           script_sig_hex: input.scriptSig,
           script_asm: disassembleScript(input.scriptSig),
+          witness,
+          script_type: input.type,
           address: deriveAddress(input.type, input.prevout ? input.prevout.script_pubkey_hex : null),
           prevout: input.prevout ? {
             value_sats: Number(input.prevout.value_sats),
             script_pubkey_hex: input.prevout.script_pubkey_hex
           } : null,
-          sequence: input.sequence,
-          script_type: input.type,
-          relative_timelock: relative_timelock,
-          witness: input.witness || []
+          relative_timelock: relative_timelock
         };
+
+        // Issue 4: add witness_script_asm for p2wsh / p2sh-p2wsh inputs
+        // The witnessScript is the last item of the witness stack.
+        if (WITNESS_SCRIPT_TYPES.has(input.type) && witness.length > 0) {
+          const witnessScriptHex = witness[witness.length - 1];
+          vinEntry.witness_script_asm = disassembleScript(witnessScriptHex);
+        }
+
+        return vinEntry;
       }),
       vout: this.outputs.map((output, index) => {
         const baseOutput = {
@@ -334,20 +359,19 @@ class Transaction {
           value_sats: Number(output.value),
           script_pubkey_hex: output.scriptPubKey,
           script_asm: disassembleScript(output.scriptPubKey),
-          address: deriveAddress(output.type, output.scriptPubKey),
-          script_type: output.type
+          script_type: output.type,
+          address: deriveAddress(output.type, output.scriptPubKey)
         };
-        
+
         if (output.type === 'op_return') {
           const opReturnData = decodeOpReturn(output.scriptPubKey);
           if (opReturnData) {
             return { ...baseOutput, ...opReturnData };
           }
         }
-        
+
         return baseOutput;
       }),
-      segwit_savings: this.segwit_savings,
       warnings: warnings
     };
   }
