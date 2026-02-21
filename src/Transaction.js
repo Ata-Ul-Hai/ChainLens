@@ -77,22 +77,47 @@ class Transaction {
       total_output_sats += output.value;
     }
 
-    for (const input of inputs) {
-      const prevout = prevouts.find(
-        (p) => p.txid === input.prevTxId && p.vout === input.vout
-      );
+    // Check if this is a Coinbase transaction (first transaction in a block)
+    // Coinbase transactions have exactly one input with a null prevout (all zeros txid, vout = 0xFFFFFFFF)
+    const isCoinbase = inputs.length === 1 
+      && inputs[0].prevTxId === '0000000000000000000000000000000000000000000000000000000000000000'
+      && inputs[0].vout === 4294967295;
 
-      if (!prevout) {
-        throw new Error(`Missing prevout for input ${input.prevTxId}:${input.vout}`);
+    if (!isCoinbase) {
+      // Regular transactions: match inputs to their prevouts
+      // Determine if we're in Block mode (strictly ordered prevouts) or JSON mode (identified by txid)
+      const isBlockMode = prevouts.length === 0 || (prevouts.length > 0 && !prevouts[0].txid);
+      
+      for (let i = 0; i < inputs.length; i++) {
+        const input = inputs[i];
+        let prevout;
+
+        // If the array has elements and the first element lacks a txid, we are in Block mode (strictly ordered).
+        if (isBlockMode) {
+          prevout = prevouts[i];
+        } else {
+          // Single-transaction JSON mode fallback
+          prevout = prevouts.find(
+            (p) => p.txid === input.prevTxId && p.vout === input.vout
+          );
+        }
+
+        if (!prevout) {
+          throw new Error(`Missing prevout for input ${i} (${input.prevTxId}:${input.vout})`);
+        }
+
+        input.prevout = prevout;
+        input.type = classifyInputScript(
+          input.scriptSig,
+          input.witness || [],
+          prevout.script_pubkey_hex
+        );
+        total_input_sats += BigInt(prevout.value_sats);
       }
-
-      input.prevout = prevout;
-      input.type = classifyInputScript(
-        input.scriptSig,
-        input.witness || [],
-        prevout.script_pubkey_hex
-      );
-      total_input_sats += BigInt(prevout.value_sats);
+    } else {
+      // Coinbase transaction: no prevouts, input value is zero, fee is zero
+      inputs[0].type = 'coinbase';
+      total_input_sats = 0n;
     }
 
     if (isSegWit === true) {
@@ -192,7 +217,7 @@ class Transaction {
       vbytes = size_bytes;
     }
 
-    const fee_sats = Number(total_input_sats - total_output_sats);
+    const fee_sats = isCoinbase ? 0 : Number(total_input_sats - total_output_sats);
     const fee_rate_sat_vb = Number((fee_sats / vbytes).toFixed(2));
 
     const transaction = new Transaction(
@@ -212,6 +237,7 @@ class Transaction {
       fee_rate_sat_vb
     );
     transaction.isSegWit = isSegWit;
+    transaction.isCoinbase = isCoinbase;
     return transaction;
   }
 
@@ -227,6 +253,7 @@ class Transaction {
       wtxid: this.wtxid,
       version: this.version,
       is_segwit: this.isSegWit,
+      is_coinbase: this.isCoinbase,
       size_bytes: this.size_bytes,
       weight: this.weight,
       vbytes: this.vbytes,

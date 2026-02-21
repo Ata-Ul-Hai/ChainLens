@@ -1,8 +1,27 @@
 const fs = require('fs');
 const Transaction = require('./transaction.js');
+const { parseBlockFiles } = require('./block_parser.js');
 
 try {
-    const fixturePath = process.argv[2];
+    const firstArg = process.argv[2];
+
+    // --- BLOCK MODE ---
+    if (firstArg === '--block') {
+        const blkPath = process.argv[3];
+        const revPath = process.argv[4];
+        const xorPath = process.argv[5];
+
+        if (!blkPath || !revPath || !xorPath) {
+            throw new Error("Block mode requires: --block <blk.dat> <rev.dat> <xor.dat>");
+        }
+
+        // Parse block files (outputs JSON to out/<block_hash>.json)
+        parseBlockFiles(blkPath, revPath, xorPath);
+        process.exit(0);
+    }
+
+    // --- SINGLE-TRANSACTION MODE ---
+    const fixturePath = firstArg;
     if (!fixturePath) {
         throw new Error("No fixture file provided");
     }

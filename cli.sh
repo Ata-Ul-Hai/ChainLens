@@ -52,18 +52,8 @@ if [[ "${1:-}" == "--block" ]]; then
   # Create output directory
   mkdir -p out
 
-  # TODO: Implement block parsing
-  #   1. Read and XOR-decode blk*.dat and rev*.dat using xor.dat key
-  #   2. Parse 80-byte block headers
-  #   3. Parse all transactions in each block
-  #   4. Parse undo data for prevouts
-  #   5. Compute merkle root and verify
-  #   6. Identify coinbase, decode BIP34 height
-  #   7. Write out/<block_hash>.json for each block
-
-  error_json "NOT_IMPLEMENTED" "Block parsing is not yet implemented"
-  echo "Error: Block parsing is not yet implemented" >&2
-  exit 1
+  node src/index.js --block "$BLK_FILE" "$REV_FILE" "$XOR_FILE"
+  exit $?
 fi
 
 # --- Single-transaction mode ---
