@@ -2,6 +2,9 @@ const { doubleSha256 } = require('./utils.js');
 const { BufferCursor } = require('./cursor.js');
 const { TxIn, TxOut } = require('./tx.js');
 const { classifyOutputScript, classifyInputScript } = require('./script.js');
+const { decodeOpReturn } = require('./op_return.js');
+const { deriveAddress } = require('./address.js');
+const { disassembleScript } = require('./asm.js');
 
 class Transaction {
   constructor(
@@ -248,6 +251,35 @@ class Transaction {
   }
 
   toJSON() {
+    // Calculate RBF signaling
+    const rbf_signaling = this.inputs.some(input => input.sequence < 0xfffffffe);
+
+    // Calculate absolute locktime type and value
+    let locktime_type;
+    if (this.locktime === 0) {
+      locktime_type = "none";
+    } else if (this.locktime > 0 && this.locktime < 500000000) {
+      locktime_type = "block_height";
+    } else if (this.locktime >= 500000000) {
+      locktime_type = "unix_timestamp";
+    }
+    const locktime_value = this.locktime;
+
+    // Build warnings array
+    const warnings = [];
+    if (this.fee_sats > 1000000 || this.fee_rate_sat_vb > 200) {
+      warnings.push({ code: "HIGH_FEE" });
+    }
+    if (this.outputs.some(output => output.type !== 'op_return' && Number(output.value) < 546)) {
+      warnings.push({ code: "DUST_OUTPUT" });
+    }
+    if (this.outputs.some(output => output.type === 'unknown')) {
+      warnings.push({ code: "UNKNOWN_OUTPUT_SCRIPT" });
+    }
+    if (rbf_signaling === true) {
+      warnings.push({ code: "RBF_SIGNALING" });
+    }
+
     return {
       txid: this.txid,
       wtxid: this.wtxid,
@@ -258,24 +290,65 @@ class Transaction {
       weight: this.weight,
       vbytes: this.vbytes,
       locktime: this.locktime,
+      locktime_type: locktime_type,
+      locktime_value: locktime_value,
       fee_sats: this.fee_sats,
       fee_rate_sat_vb: this.fee_rate_sat_vb,
       total_input_sats: this.total_input_sats,
       total_output_sats: this.total_output_sats,
-      inputs: this.inputs.map((input) => ({
-        prev_txid: input.prevTxId,
-        vout: input.vout,
-        script_sig: input.scriptSig,
-        sequence: input.sequence,
-        type: input.type,
-        witness: input.witness || null
-      })),
-      outputs: this.outputs.map((output) => ({
-        value: Number(output.value),
-        script_pubkey: output.scriptPubKey,
-        type: output.type
-      })),
-      segwit_savings: this.segwit_savings
+      rbf_signaling: rbf_signaling,
+      vin: this.inputs.map((input) => {
+        // Calculate relative timelock
+        let relative_timelock;
+        if ((input.sequence & 0x80000000) !== 0) {
+          relative_timelock = { enabled: false };
+        } else {
+          const isTimeBased = (input.sequence & 0x00400000) !== 0;
+          const value = input.sequence & 0x0000ffff;
+          if (isTimeBased) {
+            relative_timelock = { enabled: true, type: "time", value: value * 512 };
+          } else {
+            relative_timelock = { enabled: true, type: "blocks", value: value };
+          }
+        }
+
+        return {
+          prev_txid: input.prevTxId,
+          vout: input.vout,
+          script_sig_hex: input.scriptSig,
+          script_asm: disassembleScript(input.scriptSig),
+          address: deriveAddress(input.type, input.prevout ? input.prevout.script_pubkey_hex : null),
+          prevout: input.prevout ? {
+            value_sats: Number(input.prevout.value_sats),
+            script_pubkey_hex: input.prevout.script_pubkey_hex
+          } : null,
+          sequence: input.sequence,
+          script_type: input.type,
+          relative_timelock: relative_timelock,
+          witness: input.witness || []
+        };
+      }),
+      vout: this.outputs.map((output, index) => {
+        const baseOutput = {
+          n: index,
+          value_sats: Number(output.value),
+          script_pubkey_hex: output.scriptPubKey,
+          script_asm: disassembleScript(output.scriptPubKey),
+          address: deriveAddress(output.type, output.scriptPubKey),
+          script_type: output.type
+        };
+        
+        if (output.type === 'op_return') {
+          const opReturnData = decodeOpReturn(output.scriptPubKey);
+          if (opReturnData) {
+            return { ...baseOutput, ...opReturnData };
+          }
+        }
+        
+        return baseOutput;
+      }),
+      segwit_savings: this.segwit_savings,
+      warnings: warnings
     };
   }
 }

@@ -195,30 +195,41 @@ function parseBlockFiles(blkPath, revPath, xorPath) {
     const computedMerkleRoot = computeMerkleRoot(txids);
     const merkleRootMatches = computedMerkleRoot === headerData.merkleRoot;
     
+    // Combine script type counts from inputs and outputs
+    const scriptTypeSummary = {};
+    for (const [scriptType, count] of Object.entries(scriptTypeTally.inputs)) {
+      scriptTypeSummary[scriptType] = (scriptTypeSummary[scriptType] || 0) + count;
+    }
+    for (const [scriptType, count] of Object.entries(scriptTypeTally.outputs)) {
+      scriptTypeSummary[scriptType] = (scriptTypeSummary[scriptType] || 0) + count;
+    }
+    
     // Structure the output JSON
     const blockJSON = {
       ok: merkleRootMatches,
       mode: 'block',
       block_header: {
-        network_magic: headerData.networkMagic,
-        block_size: headerData.blockSize,
         version: headerData.version,
         prev_block_hash: headerData.prevBlockHash,
         merkle_root: headerData.merkleRoot,
+        merkle_root_valid: merkleRootMatches,
+        block_hash: blockHash,
         timestamp: headerData.timestamp,
         bits: headerData.bits,
         nonce: headerData.nonce
       },
       tx_count: txCount,
       coinbase: {
-        ...coinbase.toJSON(),
-        bip34_height: bip34Height
+        bip34_height: bip34Height,
+        coinbase_script_hex: coinbase.inputs[0].scriptSig,
+        total_output_sats: Number(coinbase.total_output_sats)
       },
       transactions: parsedTransactions.slice(1).map(tx => tx.toJSON()),
       block_stats: {
         total_fees_sats: totalFeesSats,
         total_weight: totalWeight,
-        script_types: scriptTypeTally
+        avg_fee_rate_sat_vb: totalWeight > 0 ? Number((totalFeesSats / Math.ceil(totalWeight / 4)).toFixed(2)) : 0,
+        script_type_summary: scriptTypeSummary
       }
     };
     
