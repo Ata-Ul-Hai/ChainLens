@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chain Lens</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <div class="brand">
+          <div class="brand-mark">CL</div>
+          <div class="brand-text">
+            <p class="brand-eyebrow">Bitcoin Transaction Visualizer</p>
+            <h1>Chain Lens</h1>
+          </div>
+        </div>
+        <p class="hero-subtitle">
+          Paste raw transaction hex and optional prevouts JSON to inspect fees,
+          scripts, and flow at a glance.
+        </p>
+      </header>
+
+      <main class="content">
+        <section class="input-panel">
+          <div class="mode-toggle">
+            <button id="txModeBtn" class="toggle active" type="button">
+              Single Transaction
+            </button>
+            <button id="blockModeBtn" class="toggle" type="button">
+              Block Upload
+            </button>
+          </div>
+
+          <div id="txForm" class="form-section">
+            <div class="input-field">
+              <label for="rawTx">Raw Transaction Hex</label>
+              <textarea id="rawTx" placeholder="0100000001..." rows="6"></textarea>
+            </div>
+            <div class="input-field">
+              <label for="prevouts">Prevouts JSON</label>
+              <textarea id="prevouts" rows="6">[]</textarea>
+            </div>
+            <button id="analyzeButton" class="primary" type="button">
+              Analyze Transaction
+            </button>
+          </div>
+
+          <div id="blockForm" class="form-section hidden">
+            <div class="input-field">
+              <label for="blkFile">Block File (BLK)</label>
+              <input id="blkFile" type="file" />
+            </div>
+            <div class="input-field">
+              <label for="revFile">Undo File (REV)</label>
+              <input id="revFile" type="file" />
+            </div>
+            <div class="input-field">
+              <label for="xorFile">XOR File</label>
+              <input id="xorFile" type="file" />
+            </div>
+            <button id="analyzeBlockButton" class="primary" type="button">
+              Analyze Block
+            </button>
+          </div>
+
+          <p id="errorMessage" class="error hidden"></p>
+        </section>
+
+        <section id="results" class="results hidden">
+          <div id="blockOverview" class="panel overview hidden">
+            <h2>Block Overview</h2>
+            <div class="overview-grid">
+              <div>
+                <p class="label">Transaction Count</p>
+                <p id="blockTxCount" class="value">-</p>
+              </div>
+              <div>
+                <p class="label">Total Fees (sats)</p>
+                <p id="blockTotalFees" class="value">-</p>
+              </div>
+              <div>
+                <p class="label">Total Weight</p>
+                <p id="blockTotalWeight" class="value">-</p>
+              </div>
+              <div>
+                <p class="label">Avg Fee Rate</p>
+                <p id="blockAvgFeeRate" class="value" title="Satoshis per virtual byte">-</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel overview">
+            <h2>Overview</h2>
+            <div class="overview-grid">
+              <div>
+                <p class="label">TXID</p>
+                <p id="txid" class="value mono">-</p>
+              </div>
+              <div>
+                <p class="label">Fee (sats)</p>
+                <p id="feeSats" class="value">-</p>
+              </div>
+              <div>
+                <p class="label">Fee Rate</p>
+                <p id="feeRate" class="value" title="Satoshis per virtual byte">-</p>
+              </div>
+              <div>
+                <p class="label">Weight</p>
+                <p id="weight" class="value" title="Transaction weight units">-</p>
+              </div>
+              <div>
+                <p class="label">vBytes</p>
+                <p id="vbytes" class="value" title="Virtual bytes: weight / 4">-</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel flow">
+            <div class="flow-header">
+              <h2>Visual Flow</h2>
+              <p class="flow-hint">Inputs on the left, outputs on the right.</p>
+            </div>
+            <div class="flow-graph">
+              <div class="flow-column">
+                <h3>Inputs</h3>
+                <div id="vinList" class="flow-list"></div>
+              </div>
+              <div class="flow-divider">
+                <span class="flow-arrow">&#10230;</span>
+              </div>
+              <div class="flow-column">
+                <h3>Outputs</h3>
+                <div id="voutList" class="flow-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel technical">
+            <h2>Technical Details</h2>
+            <details class="detail-block">
+              <summary>SegWit Savings</summary>
+              <div id="segwitDetails" class="detail-content"></div>
+              <p class="detail-hint">
+                SegWit reduces weight by moving witness data.
+              </p>
+            </details>
+            <details class="detail-block">
+              <summary>Timelocks &amp; RBF</summary>
+              <div id="timelockDetails" class="detail-content"></div>
+              <p class="detail-hint">
+                Relative timelocks use sequence values; RBF indicates replaceability.
+              </p>
+            </details>
+            <details class="detail-block">
+              <summary>Warnings</summary>
+              <div id="warningDetails" class="detail-content"></div>
+            </details>
+          </div>
+
+          <div id="blockTransactions" class="panel block-transactions hidden">
+            <div class="flow-header">
+              <h2>Transaction List</h2>
+              <p class="flow-hint">Click a transaction to inspect its flow.</p>
+            </div>
+            <div id="blockTxList" class="tx-list"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
