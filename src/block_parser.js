@@ -36,7 +36,7 @@ function parseBlockFiles(blkPath, revPath, xorPath) {
   
   // Read block file, optionally decompress if gzipped, then XOR decode
   let blkBuffer = fs.readFileSync(blkPath);
-  if (blkPath.endsWith('.gz')) {
+  if (blkBuffer.length >= 2 && blkBuffer[0] === 0x1f && blkBuffer[1] === 0x8b) {
     blkBuffer = zlib.gunzipSync(blkBuffer);
   }
   const blkDecoded = xorDecode(blkBuffer, xorKey);
@@ -44,7 +44,7 @@ function parseBlockFiles(blkPath, revPath, xorPath) {
   
   // Read undo file, optionally decompress if gzipped, then XOR decode
   let revBuffer = fs.readFileSync(revPath);
-  if (revPath.endsWith('.gz')) {
+  if (revBuffer.length >= 2 && revBuffer[0] === 0x1f && revBuffer[1] === 0x8b) {
     revBuffer = zlib.gunzipSync(revBuffer);
   }
   const revDecoded = xorDecode(revBuffer, xorKey);
@@ -60,6 +60,7 @@ function parseBlockFiles(blkPath, revPath, xorPath) {
   
   // ===== STEP 3: MAIN BLOCK PARSING LOOP =====
   
+  const parsedBlocks = [];
   while (blkCursor.offset < blkCursor.buffer.length) {
     // ===== STEP 4: BLK STREAM HEADER =====
     
@@ -233,12 +234,16 @@ function parseBlockFiles(blkPath, revPath, xorPath) {
       }
     };
     
+    parsedBlocks.push(blockJSON);
+
     // Write to file
     const outputPath = `${outDir}/${blockHash}.json`;
     fs.writeFileSync(outputPath, JSON.stringify(blockJSON, null, 2));
     
     console.log(`✓ Parsed block ${blockHash} (${txCount} tx, ${totalFeesSats} sats fees)`);
   }
+
+  return parsedBlocks;
 }
 
 module.exports = { parseBlockFiles };
