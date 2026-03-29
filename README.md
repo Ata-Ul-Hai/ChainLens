@@ -1,5 +1,4 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/BdrW_bK5)
-# Week 1 Challenge: Chain Lens
+# Chain Lens
 
 Build a CLI tool that turns a raw Bitcoin transaction into a precise, machine-checkable JSON report, and a web visualizer (built on top of the same logic) that explains the transaction to non-technical users with diagrams, annotations, and friendly language.
 
@@ -500,4 +499,8 @@ Evaluation happens in two phases:
 - Using open-source libraries and referencing public documentation (BIPs, Bitcoin wiki, Stack Exchange, etc.) is encouraged — that is research, not plagiarism.
 - Submissions will be checked for similarity against other participants. If two or more submissions share substantially identical logic or structure beyond what would arise from following the spec, all involved submissions may be disqualified.
 - If you are unsure whether something counts as plagiarism, ask before submitting.
+
+## Project Origin
+
+This project was originally built for the Summer of Bitcoin Week 1 challenge and has been adapted for standalone presentation and use.
 
